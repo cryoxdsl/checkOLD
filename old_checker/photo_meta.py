@@ -66,6 +66,12 @@ def extract(path):
 
     if exif:
         tagmap = {ExifTags.TAGS.get(k, k): v for k, v in exif.items()}
+        # La focale 35 mm équiv. vit souvent dans le sous-IFD Exif, pas l'IFD racine
+        try:
+            sub = exif.get_ifd(ExifTags.IFD.Exif)
+            tagmap.update({ExifTags.TAGS.get(k, k): v for k, v in sub.items()})
+        except Exception:
+            pass
         f35 = tagmap.get("FocalLengthIn35mmFilm")
         if f35:
             out["focal35_mm"] = float(f35)
