@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conformité OLD — analyse débroussaillement</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root { --rouge:#dc2626; --orange:#eab308; --bleu:#3b82f6; --vert:#16a34a; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, Segoe UI, sans-serif; margin:0; background:#f3f4f6; color:#111; }
+  header { background:#14532d; color:#fff; padding:14px 20px; }
+  header h1 { margin:0; font-size:18px; }
+  header p { margin:4px 0 0; font-size:13px; opacity:.85; }
+  .wrap { display:flex; gap:16px; padding:16px; flex-wrap:wrap; }
+  .panel { background:#fff; border-radius:10px; padding:16px; box-shadow:0 1px 3px rgba(0,0,0,.1); }
+  .left { flex:1 1 340px; min-width:320px; }
+  .right { flex:2 1 520px; min-width:340px; }
+  #map { height:260px; border-radius:8px; margin-bottom:10px; }
+  label { display:block; font-size:13px; font-weight:600; margin:10px 0 4px; }
+  input[type=text], input[type=number], input[type=file] { width:100%; padding:8px; border:1px solid #d1d5db; border-radius:6px; }
+  .row { display:flex; gap:8px; }
+  .row > div { flex:1; }
+  button { margin-top:14px; width:100%; padding:11px; background:#14532d; color:#fff; border:0; border-radius:8px; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:wait; }
+  .hint { font-size:12px; color:#6b7280; margin-top:4px; }
+  .verdict { font-size:16px; font-weight:700; padding:10px 14px; border-radius:8px; margin-bottom:12px; }
+  .v-conforme { background:#dcfce7; color:#166534; }
+  .v-nonconforme { background:#fee2e2; color:#991b1b; }
+  .v-verifier { background:#fef9c3; color:#854d0e; }
+  #resultImg { max-width:100%; border-radius:8px; display:none; }
+  ul.constats { list-style:none; padding:0; margin:12px 0 0; }
+  ul.constats li { border-left:4px solid #999; background:#fafafa; padding:8px 10px; margin-bottom:8px; border-radius:0 6px 6px 0; font-size:14px; }
+  .sev-haute { border-color:var(--rouge); } .sev-moyenne { border-color:var(--orange); } .sev-basse { border-color:var(--bleu); }
+  .badge { display:inline-block; font-size:11px; font-weight:700; color:#fff; padding:1px 7px; border-radius:99px; margin-right:6px; }
+  .b-haute { background:var(--rouge); } .b-moyenne { background:var(--orange); } .b-basse { background:var(--bleu); }
+  .meta { font-size:12px; color:#6b7280; margin-top:10px; white-space:pre-line; }
+  .warn { background:#fef3c7; color:#92400e; padding:8px 10px; border-radius:6px; font-size:13px; margin-top:10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🌲 Conformité OLD — Obligation Légale de Débroussaillement</h1>
+  <p>Charge une vue drone nadir d'une propriété. L'IA repère les éléments gênants et les annote.</p>
+</header>
+
+<div class="wrap">
+  <div class="panel left">
+    <label>1. Localisation (GPS)</label>
+    <div id="map"></div>
+    <div class="row">
+      <div><input type="text" id="lat" placeholder="Latitude"></div>
+      <div><input type="text" id="lon" placeholder="Longitude"></div>
+    </div>
+    <p class="hint">Clique sur la carte, ou laisse vide si l'EXIF de la photo contient le GPS.</p>
+
+    <label>2. Photo drone (vue du dessus)</label>
+    <input type="file" id="photo" accept="image/*">
+
+    <label>3. Échelle (facultatif — sinon lue dans l'EXIF)</label>
+    <div class="row">
+      <div><input type="number" id="altitude_m" placeholder="Altitude vol (m)" step="1"></div>
+      <div><input type="number" id="focal35_mm" placeholder="Focale 35mm (mm)" step="1"></div>
+    </div>
+    <input type="number" id="gsd_m_per_px" placeholder="ou GSD direct (m/pixel)" step="0.001" style="margin-top:8px">
+    <p class="hint">L'échelle permet d'estimer les distances (3 m, 50 m…). Sans elle, verdict « à vérifier ».</p>
+
+    <button id="go">Analyser la conformité OLD</button>
+  </div>
+
+  <div class="panel right">
+    <div id="verdict" class="verdict" style="display:none"></div>
+    <img id="resultImg" alt="résultat annoté">
+    <p id="placeholder" class="hint">Le résultat annoté s'affichera ici.</p>
+    <ul id="constats" class="constats"></ul>
+    <div id="meta" class="meta"></div>
+  </div>
+</div>
+
+<script>
+const map = L.map('map').setView([43.55, 6.95], 12); // Sud-Est par défaut (zone à risque feu)
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OSM'}).addTo(map);
+let marker = null;
+map.on('click', e => {
+  document.getElementById('lat').value = e.latlng.lat.toFixed(6);
+  document.getElementById('lon').value = e.latlng.lng.toFixed(6);
+  if (marker) marker.setLatLng(e.latlng); else marker = L.marker(e.latlng).addTo(map);
+});
+
+document.getElementById('go').onclick = async () => {
+  const f = document.getElementById('photo').files[0];
+  if (!f) { alert('Choisis une photo drone.'); return; }
+  const btn = document.getElementById('go');
+  btn.disabled = true; btn.textContent = 'Analyse en cours…';
+
+  const fd = new FormData();
+  fd.append('photo', f);
+  for (const id of ['lat','lon','altitude_m','focal35_mm','gsd_m_per_px']) {
+    const v = document.getElementById(id).value;
+    if (v) fd.append(id, v);
+  }
+
+  try {
+    const r = await fetch('/analyze', {method:'POST', body:fd});
+    const data = await r.json();
+    if (data.error) { alert('Erreur : ' + data.error); return; }
+    render(data);
+  } catch (e) {
+    alert('Échec de la requête : ' + e);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Analyser la conformité OLD';
+  }
+};
+
+function render(d) {
+  document.getElementById('placeholder').style.display = 'none';
+  const img = document.getElementById('resultImg');
+  img.src = d.image_annotee; img.style.display = 'block';
+
+  const v = document.getElementById('verdict');
+  v.style.display = 'block';
+  const map = {'conforme':'v-conforme','non conforme':'v-nonconforme','à vérifier':'v-verifier'};
+  v.className = 'verdict ' + (map[d.verdict] || 'v-verifier');
+  v.textContent = 'Verdict : ' + d.verdict.toUpperCase() + (d.resume ? ' — ' + d.resume : '');
+
+  const ul = document.getElementById('constats'); ul.innerHTML = '';
+  if (!d.ia_disponible) {
+    const li = document.createElement('div'); li.className = 'warn';
+    li.textContent = '⚠ ' + d.resume;
+    ul.appendChild(li);
+  }
+  (d.constats || []).forEach((c, i) => {
+    const li = document.createElement('li');
+    li.className = 'sev-' + c.severity;
+    const dist = c.distance_estimee_m != null ? ` · ~${c.distance_estimee_m} m` : '';
+    li.innerHTML = `<span class="badge b-${c.severity}">${i+1} · ${c.rule_id}</span>`
+      + `<b>${c.label}</b>${dist}<br><span class="hint">${c.recommandation||''}</span>`;
+    ul.appendChild(li);
+  });
+
+  const m = d.meta || {};
+  document.getElementById('meta').textContent =
+    `Image ${m.width}×${m.height}px`
+    + (m.gsd_m_per_px ? ` · échelle ${(m.gsd_m_per_px*100).toFixed(1)} cm/px` : ' · échelle inconnue')
+    + (m.lat ? ` · GPS ${(+m.lat).toFixed(5)}, ${(+m.lon).toFixed(5)}` : '')
+    + (m.notes && m.notes.length ? '\n' + m.notes.join('\n') : '');
+}
+</script>
+</body>
+</html>
