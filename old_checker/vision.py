@@ -37,9 +37,17 @@ _TOOL = {
 }
 
 
-def _b64_png(image):
+def _b64_for_api(image, max_edge=1568):
+    """Réduit l'image (bord max ~1568 px, cf. redimensionnement interne Anthropic)
+    et l'encode en JPEG base64 pour limiter la taille de la requête. Les boîtes
+    renvoyées étant normalisées 0..1, l'annotation reste faite en pleine résolution."""
+    img = image.convert("RGB")
+    w, h = img.size
+    scale = min(1.0, max_edge / float(max(w, h)))
+    if scale < 1.0:
+        img = img.resize((max(1, int(w * scale)), max(1, int(h * scale))))
     buf = BytesIO()
-    image.save(buf, format="PNG")
+    img.save(buf, format="JPEG", quality=85)
     return base64.standard_b64encode(buf.getvalue()).decode("ascii")
 
 
@@ -90,7 +98,7 @@ def analyze(image, gsd_m_per_px=None, api_key=None, model=None):
             "role": "user",
             "content": [
                 {"type": "image", "source": {
-                    "type": "base64", "media_type": "image/png", "data": _b64_png(image)}},
+                    "type": "base64", "media_type": "image/jpeg", "data": _b64_for_api(image)}},
                 {"type": "text", "text": "Analyse cette vue nadir pour la conformité OLD."},
             ],
         }],

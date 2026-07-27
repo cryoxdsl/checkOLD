@@ -54,9 +54,36 @@ old-conformite/
 │   ├── imagery.py         # orthophoto IGN de contexte
 │   ├── rules.py           # seuils OLD + verdict
 │   ├── vision.py          # analyse Claude vision → constats structurés
-│   └── annotate.py        # overlay des constats sur l'image
+│   ├── offline.py         # analyse SANS IA (indice de végétation + zone 50 m)
+│   ├── annotate.py        # overlay des constats sur l'image
+│   └── report.py          # rapport PDF A4 (fpdf2)
+├── examples/
+│   ├── analyse_offline.py # analyse locale sans clé API
+│   ├── analyse_reelle.py  # analyse Claude vision (nécessite la clé)
+│   └── rapport_pdf.py     # génère le rapport A4
 └── knowledge/old_rules.md # référentiel OLD (base légale + heuristiques)
 ```
+
+## Analyse hors-ligne (sans clé API)
+
+Une analyse par **traitement d'image** est disponible sans IA : détection de la
+végétation verte (Excess Green), tracé de la **zone des 50 m** à l'échelle réelle
+et surlignage de la végétation à traiter, avec indicateurs (couverture végétale,
+distance de la végétation la plus proche du bâti).
+
+```bash
+# cx cy = position normalisée (0..1) du bâti dans la photo
+python examples/analyse_offline.py photo.jpg out/offline.jpg 0.5 0.4
+```
+
+## Rapport PDF A4
+
+```bash
+python examples/rapport_pdf.py photo.jpg out/rapport_old.pdf 0.5 0.4
+```
+
+Produit un rapport A4 : bandeau verdict, vue drone annotée, indicateurs mesurés,
+tableau des constats (sévérité, règle, distance, recommandation) et compte rendu.
 
 ## Limites (v1)
 
