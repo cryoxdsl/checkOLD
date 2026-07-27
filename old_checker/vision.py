@@ -88,21 +88,30 @@ def analyze(image, gsd_m_per_px=None, api_key=None, model=None):
     )
 
     client = Anthropic(api_key=api_key)
-    resp = client.messages.create(
-        model=model,
-        max_tokens=2000,
-        system=system,
-        tools=[_TOOL],
-        tool_choice={"type": "tool", "name": "rapport_old"},
-        messages=[{
-            "role": "user",
-            "content": [
-                {"type": "image", "source": {
-                    "type": "base64", "media_type": "image/jpeg", "data": _b64_for_api(image)}},
-                {"type": "text", "text": "Analyse cette vue nadir pour la conformité OLD."},
-            ],
-        }],
-    )
+    try:
+        resp = client.messages.create(
+            model=model,
+            max_tokens=2000,
+            system=system,
+            tools=[_TOOL],
+            tool_choice={"type": "tool", "name": "rapport_old"},
+            messages=[{
+                "role": "user",
+                "content": [
+                    {"type": "image", "source": {
+                        "type": "base64", "media_type": "image/jpeg", "data": _b64_for_api(image)}},
+                    {"type": "text", "text": "Analyse cette vue nadir pour la conformité OLD."},
+                ],
+            }],
+        )
+    except Exception as e:
+        # Erreur API (clé invalide, crédits épuisés, réseau…) : on retombe
+        # proprement en laissant l'analyse d'image (offline) prendre le relais.
+        return {
+            "available": False,
+            "summary": f"Analyse IA indisponible ({type(e).__name__}) — bascule sur l'analyse d'image.",
+            "findings": [],
+        }
 
     payload = None
     for block in resp.content:

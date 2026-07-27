@@ -76,6 +76,14 @@ def analyze(image, gsd_m_per_px, center_norm=(0.5, 0.5), zone_m=None,
     return result, veg
 
 
+def offline_verdict(stats):
+    """Verdict indicatif à partir des seuls indicateurs d'image (sans IA)."""
+    prox = stats.get("vegetation_proche_m")
+    if prox is not None and prox < THRESHOLDS["houppier_bati_m"]:
+        return "non conforme"
+    return "à vérifier"
+
+
 def render(image, gsd_m_per_px, center_norm=(0.5, 0.5), zone_m=None,
            exg_threshold=30):
     """Produit (image annotée, indicateurs) : végétation dans la zone en rouge,

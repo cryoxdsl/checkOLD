@@ -3,6 +3,7 @@ import os
 import base64
 import tempfile
 from io import BytesIO
+from datetime import date
 
 from flask import Flask, render_template, request, jsonify
 from PIL import Image
@@ -13,7 +14,7 @@ try:
 except Exception:
     pass
 
-from old_checker import photo_meta, vision, annotate, rules, imagery
+from old_checker import photo_meta, vision, annotate, rules, imagery, offline, report
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024  # 40 Mo
@@ -61,15 +62,55 @@ def analyze():
         lat = request.form.get("lat", type=float) or meta.get("lat")
         lon = request.form.get("lon", type=float) or meta.get("lon")
 
-        result = vision.analyze(image, gsd_m_per_px=gsd)
-        findings = result["findings"]
-        annotated = annotate.annotate(image, findings)
+        # Position du bâti dans l'image (clic front) — défaut : centre
+        cx = request.form.get("cx", type=float)
+        cy = request.form.get("cy", type=float)
+        center = (cx if cx is not None else 0.5, cy if cy is not None else 0.5)
+
+        # Analyse IA (si clé) + analyse d'image offline (toujours)
+        ai = vision.analyze(image, gsd_m_per_px=gsd)
+        findings = ai["findings"]
+        offline_img, off_stats = offline.render(image, gsd, center_norm=center)
+        annotated = annotate.annotate(offline_img, findings)
+
+        verdict = rules.verdict(findings) if findings else offline.offline_verdict(off_stats)
+
+        # Rapport PDF (renvoyé en base64 pour téléchargement navigateur)
+        img_tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
+        pdf_tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
+        img_tmp.close(); pdf_tmp.close()
+        annotated.save(img_tmp.name, quality=90)
+        report.build_report(pdf_tmp.name, {
+            "titre": "Rapport de conformite OLD",
+            "date": "Analyse du " + date.today().strftime("%d/%m/%Y"),
+            "gps": (f"{lat:.5f}, {lon:.5f}" if lat else None),
+            "verdict": verdict,
+            "image_path": img_tmp.name,
+            "meta": {
+                "gsd_m_per_px": gsd,
+                "ground_w": (gsd * meta["width"]) if gsd else 0,
+                "ground_h": (gsd * meta["height"]) if gsd else 0,
+                "altitude": meta.get("rel_altitude_m"),
+                "zone_m": off_stats.get("zone_m", 50),
+            },
+            "offline": off_stats,
+            "findings": findings,
+            "compte_rendu": report.auto_compte_rendu(findings, off_stats, verdict),
+        })
+        with open(pdf_tmp.name, "rb") as fh:
+            pdf_b64 = base64.standard_b64encode(fh.read()).decode()
+        for p in (img_tmp.name, pdf_tmp.name):
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
 
         return jsonify({
-            "verdict": rules.verdict(findings),
-            "ia_disponible": result["available"],
-            "resume": result["summary"],
+            "verdict": verdict,
+            "ia_disponible": ai["available"],
+            "resume": ai["summary"],
             "constats": findings,
+            "offline": off_stats,
             "meta": {
                 "lat": lat, "lon": lon,
                 "gsd_m_per_px": gsd,
@@ -77,6 +118,7 @@ def analyze():
                 "notes": meta["notes"],
             },
             "image_annotee": _img_to_data_uri(annotated),
+            "rapport_pdf": "data:application/pdf;base64," + pdf_b64,
         })
     except Exception as e:
         return jsonify({"error": f"{type(e).__name__}: {e}"}), 500

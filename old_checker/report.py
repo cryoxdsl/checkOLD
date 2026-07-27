@@ -29,6 +29,32 @@ def _clean(text):
     return s.encode("latin-1", "replace").decode("latin-1")
 
 
+def auto_compte_rendu(findings, offline_stats, verdict):
+    """Compte rendu synthétique généré depuis les constats et les indicateurs."""
+    n = len(findings)
+    hautes = sum(1 for f in findings if f.get("severity") == "haute")
+    off = offline_stats or {}
+    parts = [
+        "La propriete se situe en zone soumise a l'Obligation Legale de "
+        "Debroussaillement. Verdict : %s." % verdict,
+    ]
+    cov = off.get("couverture_vegetale_zone_pct")
+    prox = off.get("vegetation_proche_m")
+    if cov is not None:
+        parts.append("La couverture vegetale mesuree dans la zone des %d m est de %s %%."
+                     % (off.get("zone_m", 50), cov))
+    if prox is not None:
+        parts.append("La vegetation verte la plus proche du bati se situe a environ %s m." % prox)
+    if n:
+        parts.append("L'analyse identifie %d constat(s)%s a traiter par debroussaillement "
+                     "(elagage, espacement des houppiers, mise en discontinuite des strates)."
+                     % (n, (" dont %d prioritaire(s)" % hautes) if hautes else ""))
+    else:
+        parts.append("Aucun element bloquant n'a ete identifie automatiquement ; "
+                     "une verification de terrain reste recommandee.")
+    return " ".join(parts)
+
+
 class _PDF(FPDF):
     footer_text = ""
 

@@ -17,19 +17,27 @@
   .panel { background:#fff; border-radius:10px; padding:16px; box-shadow:0 1px 3px rgba(0,0,0,.1); }
   .left { flex:1 1 340px; min-width:320px; }
   .right { flex:2 1 520px; min-width:340px; }
-  #map { height:260px; border-radius:8px; margin-bottom:10px; }
+  #map { height:220px; border-radius:8px; margin-bottom:10px; }
   label { display:block; font-size:13px; font-weight:600; margin:10px 0 4px; }
   input[type=text], input[type=number], input[type=file] { width:100%; padding:8px; border:1px solid #d1d5db; border-radius:6px; }
   .row { display:flex; gap:8px; }
   .row > div { flex:1; }
-  button { margin-top:14px; width:100%; padding:11px; background:#14532d; color:#fff; border:0; border-radius:8px; font-weight:600; cursor:pointer; }
+  button, a.btn { margin-top:14px; display:inline-block; padding:11px 14px; background:#14532d; color:#fff; border:0; border-radius:8px; font-weight:600; cursor:pointer; text-decoration:none; text-align:center; }
   button:disabled { opacity:.5; cursor:wait; }
+  a.dl { background:#b45309; }
   .hint { font-size:12px; color:#6b7280; margin-top:4px; }
+  .previewWrap { position:relative; margin-top:8px; display:none; }
+  .previewWrap img { width:100%; border-radius:8px; display:block; cursor:crosshair; }
+  #marker { position:absolute; width:16px; height:16px; margin:-8px 0 0 -8px; border-radius:50%;
+            background:#2563eb; border:2px solid #fff; box-shadow:0 0 0 2px #2563eb; display:none; pointer-events:none; }
   .verdict { font-size:16px; font-weight:700; padding:10px 14px; border-radius:8px; margin-bottom:12px; }
   .v-conforme { background:#dcfce7; color:#166534; }
   .v-nonconforme { background:#fee2e2; color:#991b1b; }
   .v-verifier { background:#fef9c3; color:#854d0e; }
   #resultImg { max-width:100%; border-radius:8px; display:none; }
+  .kpis { display:flex; gap:10px; flex-wrap:wrap; margin:10px 0; }
+  .kpi { background:#f9fafb; border:1px solid #e5e7eb; border-radius:8px; padding:8px 12px; font-size:13px; }
+  .kpi b { display:block; font-size:17px; color:#14532d; }
   ul.constats { list-style:none; padding:0; margin:12px 0 0; }
   ul.constats li { border-left:4px solid #999; background:#fafafa; padding:8px 10px; margin-bottom:8px; border-radius:0 6px 6px 0; font-size:14px; }
   .sev-haute { border-color:var(--rouge); } .sev-moyenne { border-color:var(--orange); } .sev-basse { border-color:var(--bleu); }
@@ -42,21 +50,26 @@
 <body>
 <header>
   <h1>🌲 Conformité OLD — Obligation Légale de Débroussaillement</h1>
-  <p>Charge une vue drone nadir d'une propriété. L'IA repère les éléments gênants et les annote.</p>
+  <p>Charge une vue drone nadir, place la maison, obtiens le verdict + un rapport PDF.</p>
 </header>
 
 <div class="wrap">
   <div class="panel left">
-    <label>1. Localisation (GPS)</label>
+    <label>1. Localisation parcelle (GPS, facultatif)</label>
     <div id="map"></div>
     <div class="row">
       <div><input type="text" id="lat" placeholder="Latitude"></div>
       <div><input type="text" id="lon" placeholder="Longitude"></div>
     </div>
-    <p class="hint">Clique sur la carte, ou laisse vide si l'EXIF de la photo contient le GPS.</p>
+    <p class="hint">Sinon lu automatiquement dans l'EXIF de la photo.</p>
 
     <label>2. Photo drone (vue du dessus)</label>
     <input type="file" id="photo" accept="image/*">
+    <div class="previewWrap" id="previewWrap">
+      <img id="preview" alt="aperçu">
+      <div id="marker"></div>
+    </div>
+    <p class="hint" id="clickHint" style="display:none">👆 Clique sur la <b>maison</b> dans l'aperçu pour centrer la zone des 50 m.</p>
 
     <label>3. Échelle (facultatif — sinon lue dans l'EXIF)</label>
     <div class="row">
@@ -64,38 +77,63 @@
       <div><input type="number" id="focal35_mm" placeholder="Focale 35mm (mm)" step="1"></div>
     </div>
     <input type="number" id="gsd_m_per_px" placeholder="ou GSD direct (m/pixel)" step="0.001" style="margin-top:8px">
-    <p class="hint">L'échelle permet d'estimer les distances (3 m, 50 m…). Sans elle, verdict « à vérifier ».</p>
 
     <button id="go">Analyser la conformité OLD</button>
   </div>
 
   <div class="panel right">
     <div id="verdict" class="verdict" style="display:none"></div>
+    <div class="kpis" id="kpis" style="display:none"></div>
+    <a id="dlpdf" class="btn dl" style="display:none" download="rapport_old.pdf">⬇ Télécharger le rapport PDF</a>
     <img id="resultImg" alt="résultat annoté">
-    <p id="placeholder" class="hint">Le résultat annoté s'affichera ici.</p>
+    <p id="placeholder" class="hint">Le résultat annoté et le rapport s'afficheront ici.</p>
     <ul id="constats" class="constats"></ul>
     <div id="meta" class="meta"></div>
   </div>
 </div>
 
 <script>
-const map = L.map('map').setView([43.55, 6.95], 12); // Sud-Est par défaut (zone à risque feu)
+const map = L.map('map').setView([43.5, 5.45], 12);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OSM'}).addTo(map);
-let marker = null;
+let gpsMarker = null;
 map.on('click', e => {
   document.getElementById('lat').value = e.latlng.lat.toFixed(6);
   document.getElementById('lon').value = e.latlng.lng.toFixed(6);
-  if (marker) marker.setLatLng(e.latlng); else marker = L.marker(e.latlng).addTo(map);
+  if (gpsMarker) gpsMarker.setLatLng(e.latlng); else gpsMarker = L.marker(e.latlng).addTo(map);
 });
 
+// --- Aperçu photo + clic pour placer la maison (cx, cy normalisés) ---
+let cx = 0.5, cy = 0.5;
+const photo = document.getElementById('photo');
+const preview = document.getElementById('preview');
+const previewWrap = document.getElementById('previewWrap');
+const marker = document.getElementById('marker');
+photo.onchange = () => {
+  const f = photo.files[0];
+  if (!f) return;
+  preview.src = URL.createObjectURL(f);
+  previewWrap.style.display = 'block';
+  document.getElementById('clickHint').style.display = 'block';
+  cx = 0.5; cy = 0.5; marker.style.display = 'none';
+};
+preview.onclick = (e) => {
+  const r = preview.getBoundingClientRect();
+  cx = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+  cy = Math.min(1, Math.max(0, (e.clientY - r.top) / r.height));
+  marker.style.left = (cx * 100) + '%';
+  marker.style.top = (cy * 100) + '%';
+  marker.style.display = 'block';
+};
+
 document.getElementById('go').onclick = async () => {
-  const f = document.getElementById('photo').files[0];
+  const f = photo.files[0];
   if (!f) { alert('Choisis une photo drone.'); return; }
   const btn = document.getElementById('go');
   btn.disabled = true; btn.textContent = 'Analyse en cours…';
 
   const fd = new FormData();
   fd.append('photo', f);
+  fd.append('cx', cx); fd.append('cy', cy);
   for (const id of ['lat','lon','altitude_m','focal35_mm','gsd_m_per_px']) {
     const v = document.getElementById(id).value;
     if (v) fd.append(id, v);
@@ -120,14 +158,34 @@ function render(d) {
 
   const v = document.getElementById('verdict');
   v.style.display = 'block';
-  const map = {'conforme':'v-conforme','non conforme':'v-nonconforme','à vérifier':'v-verifier'};
-  v.className = 'verdict ' + (map[d.verdict] || 'v-verifier');
+  const cls = {'conforme':'v-conforme','non conforme':'v-nonconforme','à vérifier':'v-verifier'};
+  v.className = 'verdict ' + (cls[d.verdict] || 'v-verifier');
   v.textContent = 'Verdict : ' + d.verdict.toUpperCase() + (d.resume ? ' — ' + d.resume : '');
+
+  // KPIs offline
+  const off = d.offline || {};
+  const kpis = document.getElementById('kpis');
+  kpis.innerHTML = '';
+  const items = [];
+  if (off.couverture_vegetale_zone_pct != null) items.push(['Végétation dans la zone', off.couverture_vegetale_zone_pct + ' %']);
+  if (off.vegetation_proche_m != null) items.push(['Végétation la plus proche', '~' + off.vegetation_proche_m + ' m']);
+  if (d.meta && d.meta.gsd_m_per_px) items.push(['Échelle', (d.meta.gsd_m_per_px*100).toFixed(1) + ' cm/px']);
+  if (items.length) {
+    kpis.style.display = 'flex';
+    items.forEach(([k,val]) => {
+      const el = document.createElement('div'); el.className='kpi';
+      el.innerHTML = '<b>'+val+'</b>'+k; kpis.appendChild(el);
+    });
+  }
+
+  // Bouton téléchargement PDF
+  const dl = document.getElementById('dlpdf');
+  if (d.rapport_pdf) { dl.href = d.rapport_pdf; dl.style.display = 'inline-block'; }
 
   const ul = document.getElementById('constats'); ul.innerHTML = '';
   if (!d.ia_disponible) {
     const li = document.createElement('div'); li.className = 'warn';
-    li.textContent = '⚠ ' + d.resume;
+    li.textContent = '⚠ Analyse IA désactivée (pas de clé API) — résultat basé sur l\'analyse d\'image (végétation + zone des 50 m).';
     ul.appendChild(li);
   }
   (d.constats || []).forEach((c, i) => {
