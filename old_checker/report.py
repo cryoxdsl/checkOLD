@@ -121,7 +121,7 @@ def build_report(out_path, ctx):
         pdf.set_text_color(120)
         pdf.ln(1)
         pdf.cell(0, 5, _clean("Vue drone annotee : cercle jaune = zone des 50 m, teinte = vegetation detectee, "
-                              "cadres = elements a traiter."), ln=1)
+                              "cadres = elements a traiter, trait blanc cote = vegetation la plus proche du bati."), ln=1)
         pdf.ln(2)
 
     # --- Indicateurs mesurés (offline) --------------------------------------

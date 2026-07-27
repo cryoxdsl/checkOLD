@@ -28,7 +28,8 @@ def main():
     img = Image.open(src).convert("RGB")
 
     annotated, stats = offline.render(img, gsd, center_norm=(cx, cy))
-    annotated.save(out, quality=88)
+    stats.pop("_label_rects", None)
+    offline.indicator_band(annotated, stats).save(out, quality=88)
 
     print("=== ANALYSE OLD HORS-LIGNE (sans IA) ===")
     for k, v in stats.items():

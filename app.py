@@ -71,7 +71,11 @@ def analyze():
         ai = vision.analyze(image, gsd_m_per_px=gsd)
         findings = ai["findings"]
         offline_img, off_stats = offline.render(image, gsd, center_norm=center)
-        annotated = annotate.annotate(offline_img, findings)
+        # les cadres évitent les étiquettes déjà posées, puis le bandeau chiffré
+        # est ajouté hors photo pour qu'il ne puisse rien recouvrir
+        reserved = off_stats.pop("_label_rects", [])
+        annotated = annotate.annotate(offline_img, findings, avoid=reserved)
+        annotated = offline.indicator_band(annotated, off_stats)
 
         verdict = rules.verdict(findings) if findings else offline.offline_verdict(off_stats)
 

@@ -67,7 +67,9 @@ def main():
 
     # 1) fond offline (cercle 50 m + vegetation) puis 2) cadres des constats
     offline_img, off_stats = offline.render(img, gsd, center_norm=(cx, cy))
-    annotated = annotate.annotate(offline_img, FINDINGS)
+    reserved = off_stats.pop("_label_rects", [])
+    annotated = annotate.annotate(offline_img, FINDINGS, avoid=reserved)
+    annotated = offline.indicator_band(annotated, off_stats)
     img_path = os.path.splitext(out)[0] + "_image.jpg"
     annotated.save(img_path, quality=90)
 
