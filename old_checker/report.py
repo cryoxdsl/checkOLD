@@ -120,7 +120,7 @@ def build_report(out_path, ctx):
         pdf.set_font("Helvetica", "I", 8)
         pdf.set_text_color(120)
         pdf.ln(1)
-        pdf.cell(0, 5, _clean("Vue drone annotee : cercle jaune = zone des 50 m, teinte = vegetation detectee, "
+        pdf.cell(0, 5, _clean("Vue aerienne annotee : cercle jaune = zone reglementaire, teinte = vegetation detectee, "
                               "cadres = elements a traiter."), ln=1)
         pdf.ln(2)
 
