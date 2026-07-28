@@ -22,8 +22,12 @@
   input[type=text], input[type=number], input[type=file] { width:100%; padding:8px; border:1px solid #d1d5db; border-radius:6px; }
   .row { display:flex; gap:8px; }
   .row > div { flex:1; }
+  select { width:100%; padding:8px; border:1px solid #d1d5db; border-radius:6px; background:#fff; }
   button, a.btn { margin-top:14px; display:inline-block; padding:11px 14px; background:#14532d; color:#fff; border:0; border-radius:8px; font-weight:600; cursor:pointer; text-decoration:none; text-align:center; }
   button:disabled { opacity:.5; cursor:wait; }
+  .tabs { display:flex; gap:6px; margin-bottom:6px; }
+  .tab { flex:1; margin:0; padding:9px 8px; background:#e5e7eb; color:#374151; border:0; border-radius:8px; font-weight:600; cursor:pointer; font-size:13px; }
+  .tab.active { background:#14532d; color:#fff; }
   a.dl { background:#b45309; }
   .hint { font-size:12px; color:#6b7280; margin-top:4px; }
   .previewWrap { position:relative; margin-top:8px; display:none; }
@@ -55,28 +59,44 @@
 
 <div class="wrap">
   <div class="panel left">
-    <label>1. Localisation parcelle (GPS, facultatif)</label>
+    <div class="tabs">
+      <button type="button" class="tab active" data-mode="drone">📷 Photo drone</button>
+      <button type="button" class="tab" data-mode="satellite">🛰️ Imagerie satellite</button>
+    </div>
+
+    <label>1. Localisation parcelle (GPS)</label>
     <div id="map"></div>
     <div class="row">
       <div><input type="text" id="lat" placeholder="Latitude"></div>
       <div><input type="text" id="lon" placeholder="Longitude"></div>
     </div>
-    <p class="hint">Sinon lu automatiquement dans l'EXIF de la photo.</p>
+    <p class="hint" id="gpsHint">Sinon lu automatiquement dans l'EXIF de la photo.</p>
 
-    <label>2. Photo drone (vue du dessus)</label>
-    <input type="file" id="photo" accept="image/*">
-    <div class="previewWrap" id="previewWrap">
-      <img id="preview" alt="aperçu">
-      <div id="marker"></div>
-    </div>
-    <p class="hint" id="clickHint" style="display:none">👆 Clique sur la <b>maison</b> dans l'aperçu pour centrer la zone des 50 m.</p>
+    <div id="droneFields">
+      <label>2. Photo drone (vue du dessus)</label>
+      <input type="file" id="photo" accept="image/*">
+      <div class="previewWrap" id="previewWrap">
+        <img id="preview" alt="aperçu">
+        <div id="marker"></div>
+      </div>
+      <p class="hint" id="clickHint" style="display:none">👆 Clique sur la <b>maison</b> dans l'aperçu pour centrer la zone des 50 m.</p>
 
-    <label>3. Échelle (facultatif — sinon lue dans l'EXIF)</label>
-    <div class="row">
-      <div><input type="number" id="altitude_m" placeholder="Altitude vol (m)" step="1"></div>
-      <div><input type="number" id="focal35_mm" placeholder="Focale 35mm (mm)" step="1"></div>
+      <label>3. Échelle (facultatif — sinon lue dans l'EXIF)</label>
+      <div class="row">
+        <div><input type="number" id="altitude_m" placeholder="Altitude vol (m)" step="1"></div>
+        <div><input type="number" id="focal35_mm" placeholder="Focale 35mm (mm)" step="1"></div>
+      </div>
+      <input type="number" id="gsd_m_per_px" placeholder="ou GSD direct (m/pixel)" step="0.001" style="margin-top:8px">
     </div>
-    <input type="number" id="gsd_m_per_px" placeholder="ou GSD direct (m/pixel)" step="0.001" style="margin-top:8px">
+
+    <div id="satFields" style="display:none">
+      <label>2. Rayon de la zone réglementaire</label>
+      <select id="zone_m">
+        <option value="50">50 m (par défaut)</option>
+        <option value="100">100 m (arrêté préfectoral renforcé)</option>
+      </select>
+      <p class="hint">🛰️ L'orthophoto <b>IGN Géoplateforme</b> centrée sur le point GPS est récupérée et analysée automatiquement (échelle connue, distances fiables). Couverture <b>France</b> uniquement, résolution ~20 cm/px.</p>
+    </div>
 
     <button id="go">Analyser la conformité OLD</button>
   </div>
@@ -100,6 +120,25 @@ map.on('click', e => {
   document.getElementById('lat').value = e.latlng.lat.toFixed(6);
   document.getElementById('lon').value = e.latlng.lng.toFixed(6);
   if (gpsMarker) gpsMarker.setLatLng(e.latlng); else gpsMarker = L.marker(e.latlng).addTo(map);
+});
+
+// --- Bascule de mode : photo drone vs imagerie satellite ---
+let mode = 'drone';
+const droneFields = document.getElementById('droneFields');
+const satFields = document.getElementById('satFields');
+const gpsHint = document.getElementById('gpsHint');
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.onclick = () => {
+    mode = tab.dataset.mode;
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
+    const sat = mode === 'satellite';
+    droneFields.style.display = sat ? 'none' : 'block';
+    satFields.style.display = sat ? 'block' : 'none';
+    gpsHint.textContent = sat
+      ? 'Clique sur la maison sur la carte : l\'orthophoto IGN centrée sur ce point sera analysée.'
+      : 'Sinon lu automatiquement dans l\'EXIF de la photo.';
+    if (sat) { map.invalidateSize(); }
+  };
 });
 
 // --- Aperçu photo + clic pour placer la maison (cx, cy normalisés) ---
@@ -126,21 +165,31 @@ preview.onclick = (e) => {
 };
 
 document.getElementById('go').onclick = async () => {
-  const f = photo.files[0];
-  if (!f) { alert('Choisis une photo drone.'); return; }
   const btn = document.getElementById('go');
-  btn.disabled = true; btn.textContent = 'Analyse en cours…';
-
   const fd = new FormData();
-  fd.append('photo', f);
-  fd.append('cx', cx); fd.append('cy', cy);
-  for (const id of ['lat','lon','altitude_m','focal35_mm','gsd_m_per_px']) {
-    const v = document.getElementById(id).value;
-    if (v) fd.append(id, v);
+  let url;
+
+  if (mode === 'satellite') {
+    const lat = document.getElementById('lat').value, lon = document.getElementById('lon').value;
+    if (!lat || !lon) { alert('Clique sur la maison sur la carte pour définir la position.'); return; }
+    url = '/analyze_satellite';
+    fd.append('lat', lat); fd.append('lon', lon);
+    fd.append('zone_m', document.getElementById('zone_m').value);
+  } else {
+    const f = photo.files[0];
+    if (!f) { alert('Choisis une photo drone.'); return; }
+    url = '/analyze';
+    fd.append('photo', f);
+    fd.append('cx', cx); fd.append('cy', cy);
+    for (const id of ['lat','lon','altitude_m','focal35_mm','gsd_m_per_px']) {
+      const v = document.getElementById(id).value;
+      if (v) fd.append(id, v);
+    }
   }
 
+  btn.disabled = true; btn.textContent = 'Analyse en cours…';
   try {
-    const r = await fetch('/analyze', {method:'POST', body:fd});
+    const r = await fetch(url, {method:'POST', body:fd});
     const data = await r.json();
     if (data.error) { alert('Erreur : ' + data.error); return; }
     render(data);

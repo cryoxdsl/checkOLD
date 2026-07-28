@@ -51,8 +51,12 @@ def _b64_for_api(image, max_edge=1568):
     return base64.standard_b64encode(buf.getvalue()).decode("ascii")
 
 
-def analyze(image, gsd_m_per_px=None, api_key=None, model=None):
-    """image: PIL.Image de la vue drone. Renvoie dict {available, summary, findings}."""
+def analyze(image, gsd_m_per_px=None, api_key=None, model=None, source="drone"):
+    """image: PIL.Image de la vue nadir. Renvoie dict {available, summary, findings}.
+
+    source : "drone" (photo drone haute résolution) ou "satellite"
+             (orthophoto IGN, résolution ~20 cm/px, à interpréter avec prudence).
+    """
     api_key = api_key or os.environ.get("ANTHROPIC_API_KEY")
     model = model or os.environ.get("OLD_VISION_MODEL", "claude-sonnet-4-6")
 
@@ -75,12 +79,26 @@ def analyze(image, gsd_m_per_px=None, api_key=None, model=None):
         "distance_estimee_m à null et signale que les distances doivent être vérifiées."
     )
 
+    if source == "satellite":
+        source_txt = (
+            "On te fournit une ORTHOPHOTO AÉRIENNE (imagerie IGN, vue du dessus, "
+            "orthorectifiée). Sa résolution est modérée (~20 cm/pixel) : les gros "
+            "arbres, couverts continus et bâtiments sont fiables, mais les détails "
+            "fins (broussailles basses, tas de bois, élagage) peuvent être invisibles. "
+            "Reste prudent et signale au verdict que le terrain doit confirmer."
+        )
+    else:
+        source_txt = (
+            "On te fournit une PHOTO AÉRIENNE NADIR (vue du dessus, prise par drone) "
+            "d'une propriété."
+        )
+
     system = (
         "Tu es expert en prévention des incendies de forêt et en Obligation Légale "
-        "de Débroussaillement (OLD) en France. On te fournit une PHOTO AÉRIENNE NADIR "
-        "(vue du dessus, prise par drone) d'une propriété. Identifie les éléments de "
-        "végétation et de bâti qui NE respectent PAS les règles OLD, et localise-les "
-        "précisément par une boîte englobante normalisée. Applique le référentiel :\n\n"
+        "de Débroussaillement (OLD) en France. " + source_txt + " Identifie les "
+        "éléments de végétation et de bâti qui NE respectent PAS les règles OLD, et "
+        "localise-les précisément par une boîte englobante normalisée. Applique le "
+        "référentiel :\n\n"
         + load_rules_text()
         + f"\n\nSeuils numériques: {THRESHOLDS}\n\n{scale_txt}\n"
         "N'invente pas de constats : ne signale que ce qui est visible. Si la propriété "

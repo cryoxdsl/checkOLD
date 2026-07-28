@@ -9,7 +9,18 @@ proches du toit, couvert continu, broussailles sous les arbres, végétation sè
 tas de bois…), les **annote visuellement** sur l'image et rend un **verdict**
 (_conforme_ / _non conforme_ / _à vérifier_) avec recommandations.
 
-## Fonctionnement
+## Deux modes d'analyse
+
+- **📷 Photo drone** — vous chargez votre propre vue nadir haute résolution (le
+  mode historique, détails fins visibles).
+- **🛰️ Imagerie satellite (IGN)** — *aucune photo à fournir* : cliquez la maison
+  sur la carte, l'app récupère l'**orthophoto IGN Géoplateforme** (open data,
+  sans clé) centrée sur ce point et l'analyse directement. L'image étant
+  géoréférencée, l'**échelle est connue** et les distances sont fiables. Couverture
+  **France** uniquement, résolution ~20 cm/px (idéal pour un repérage rapide ; le
+  drone reste préférable pour les détails fins).
+
+## Fonctionnement (mode photo drone)
 
 1. **GPS** — clic sur la carte, ou lu automatiquement dans l'EXIF de la photo.
 2. **Photo drone nadir** — uploadée par l'utilisateur.
@@ -21,7 +32,9 @@ tas de bois…), les **annote visuellement** sur l'image et rend un **verdict**
 5. **Annotation** — overlay coloré (rouge = haute, orange = moyenne, bleu = basse).
 
 Une orthophoto **IGN Géoplateforme** (gratuite, sans clé) est disponible en
-contexte pour repérer la parcelle (`GET /ortho?lat=..&lon=..`).
+contexte pour repérer la parcelle (`GET /ortho?lat=..&lon=..`), et sert aussi de
+**source d'analyse** en mode satellite (`POST /analyze_satellite` : `lat`, `lon`,
+`zone_m`).
 
 ## Installation
 
@@ -46,7 +59,7 @@ python app.py
 
 ```
 old-conformite/
-├── app.py                 # serveur Flask (/, /analyze, /ortho)
+├── app.py                 # serveur Flask (/, /analyze, /analyze_satellite, /ortho)
 ├── templates/index.html   # front (carte Leaflet + upload + résultat annoté)
 ├── old_checker/
 │   ├── geo.py             # Web Mercator, bbox, échelle
