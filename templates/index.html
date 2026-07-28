@@ -49,6 +49,14 @@
   .b-haute { background:var(--rouge); } .b-moyenne { background:var(--orange); } .b-basse { background:var(--bleu); }
   .meta { font-size:12px; color:#6b7280; margin-top:10px; white-space:pre-line; }
   .warn { background:#fef3c7; color:#92400e; padding:8px 10px; border-radius:6px; font-size:13px; margin-top:10px; }
+  .loader { display:none; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:44px 20px; text-align:center; }
+  .spinner { width:52px; height:52px; border-radius:50%; border:5px solid #d1fae5; border-top-color:#14532d; animation:spin .9s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .loader .lmain { font-weight:700; color:#14532d; font-size:15px; }
+  .loader .lstep { font-size:13px; color:#6b7280; min-height:18px; }
+  .loader .bar { width:190px; height:5px; background:#e5e7eb; border-radius:99px; overflow:hidden; }
+  .loader .bar i { display:block; height:100%; width:40%; background:#14532d; border-radius:99px; animation:slide 1.3s ease-in-out infinite; }
+  @keyframes slide { 0% { margin-left:-40%; } 100% { margin-left:100%; } }
 </style>
 </head>
 <body>
@@ -105,6 +113,12 @@
     <div id="verdict" class="verdict" style="display:none"></div>
     <div class="kpis" id="kpis" style="display:none"></div>
     <a id="dlpdf" class="btn dl" style="display:none" download="rapport_old.pdf">⬇ Télécharger le rapport PDF</a>
+    <div id="loader" class="loader">
+      <div class="spinner"></div>
+      <div class="lmain">Analyse en cours…</div>
+      <div class="lstep" id="loaderStep"></div>
+      <div class="bar"><i></i></div>
+    </div>
     <img id="resultImg" alt="résultat annoté">
     <p id="placeholder" class="hint">Le résultat annoté et le rapport s'afficheront ici.</p>
     <ul id="constats" class="constats"></ul>
@@ -164,6 +178,37 @@ preview.onclick = (e) => {
   marker.style.display = 'block';
 };
 
+// --- Loader d'analyse : spinner + étapes qui défilent selon le mode ---
+let loaderTimer = null;
+const LOADER_STEPS = {
+  drone: [
+    'Lecture de la photo et de l’échelle…',
+    'Détection de la végétation (zone des 50 m)…',
+    'Analyse IA de la conformité OLD…',
+    'Génération du rapport PDF…',
+  ],
+  satellite: [
+    'Récupération de l’orthophoto IGN…',
+    'Détection de la végétation (zone réglementaire)…',
+    'Analyse IA de la conformité OLD…',
+    'Génération du rapport PDF…',
+  ],
+};
+function showLoader(m) {
+  ['placeholder','verdict','kpis','dlpdf','resultImg','meta']
+    .forEach(id => { document.getElementById(id).style.display = 'none'; });
+  document.getElementById('constats').innerHTML = '';
+  const steps = LOADER_STEPS[m] || LOADER_STEPS.drone;
+  const stepEl = document.getElementById('loaderStep');
+  let i = 0; stepEl.textContent = steps[0];
+  loaderTimer = setInterval(() => { i = Math.min(i + 1, steps.length - 1); stepEl.textContent = steps[i]; }, 2200);
+  document.getElementById('loader').style.display = 'flex';
+}
+function hideLoader() {
+  clearInterval(loaderTimer); loaderTimer = null;
+  document.getElementById('loader').style.display = 'none';
+}
+
 document.getElementById('go').onclick = async () => {
   const btn = document.getElementById('go');
   const fd = new FormData();
@@ -188,14 +233,17 @@ document.getElementById('go').onclick = async () => {
   }
 
   btn.disabled = true; btn.textContent = 'Analyse en cours…';
+  showLoader(mode);
   try {
     const r = await fetch(url, {method:'POST', body:fd});
     const data = await r.json();
-    if (data.error) { alert('Erreur : ' + data.error); return; }
+    if (data.error) { alert('Erreur : ' + data.error); document.getElementById('placeholder').style.display = 'block'; return; }
     render(data);
   } catch (e) {
     alert('Échec de la requête : ' + e);
+    document.getElementById('placeholder').style.display = 'block';
   } finally {
+    hideLoader();
     btn.disabled = false; btn.textContent = 'Analyser la conformité OLD';
   }
 };
@@ -247,7 +295,9 @@ function render(d) {
   });
 
   const m = d.meta || {};
-  document.getElementById('meta').textContent =
+  const metaEl = document.getElementById('meta');
+  metaEl.style.display = 'block';
+  metaEl.textContent =
     `Image ${m.width}×${m.height}px`
     + (m.gsd_m_per_px ? ` · échelle ${(m.gsd_m_per_px*100).toFixed(1)} cm/px` : ' · échelle inconnue')
     + (m.lat ? ` · GPS ${(+m.lat).toFixed(5)}, ${(+m.lon).toFixed(5)}` : '')
