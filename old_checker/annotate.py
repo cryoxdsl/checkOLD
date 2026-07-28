@@ -28,6 +28,15 @@ def annotate(image, findings):
     font = _font(fsize)
     pad = max(4, fsize // 4)
 
+    def _overlaps(a, placed):
+        for b in placed:
+            if a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]:
+                return b
+        return None
+
+    def _inset(r, k):
+        return (r[0] + k, r[1] + k, r[2] - k, r[3] - k)
+
     boxes = []
     for f in findings:
         color = _COLORS.get(f.get("severity"), _COLORS["basse"])
@@ -36,19 +45,27 @@ def annotate(image, findings):
         px = (min(px[0], px[2]), min(px[1], px[3]), max(px[0], px[2]), max(px[1], px[3]))
         boxes.append((px, color))
 
-    # Passe 1 : toutes les boîtes (contour + remplissage translucide).
+    # Passe 1 : tous les remplissages translucides (repère visuel des zones).
     for px, color in boxes:
         d.rectangle(px, fill=color + (40,))
-        d.rectangle(px, outline=color + (255,), width=lw)
 
-    # Passe 2 : toutes les pastilles PAR-DESSUS, jamais recouvertes par une boîte,
-    # décalées vers le bas si elles chevauchent une pastille déjà posée.
-    def _overlaps(a, placed):
-        for b in placed:
-            if a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]:
-                return b
-        return None
+    # Passe 2 : tous les contours PAR-DESSUS les remplissages (jamais estompés).
+    # Un cadre qui en recoupe d'autres déjà tracés est imbriqué d'un petit pas
+    # fixe (proportionnel au nombre de recoupements) : les zones isolées gardent
+    # leur taille réelle, les zones superposées restent distinctes et comptables.
+    step = lw + 3
+    outlines = []
+    for px, color in boxes:
+        overlap_count = sum(1 for b in outlines
+                            if px[0] < b[2] and px[2] > b[0] and px[1] < b[3] and px[3] > b[1])
+        max_ins = max(0, min(px[2] - px[0], px[3] - px[1]) / 2 - 3 * lw)
+        ins = min(overlap_count * step, 8 * step, max_ins)
+        r = _inset(px, ins)
+        d.rectangle(r, outline=color + (255,), width=lw)
+        outlines.append(r)
 
+    # Passe 3 : toutes les pastilles numérotées PAR-DESSUS, jamais recouvertes
+    # par une boîte, décalées vers le bas si elles chevauchent une pastille posée.
     placed = []
     for i, (px, color) in enumerate(boxes, 1):
         tag = str(i)
